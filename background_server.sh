@@ -77,9 +77,12 @@ LOG_FILE="$RUN_DIR/server.log"
 
 session_alive() { tmux has-session -t "$NAME" 2>/dev/null; }
 health_ok()     { curl -sf -m 2 "$HOST_URL/health" >/dev/null 2>&1; }
+API_PREFIX="$(ini_get server api_prefix "$CONF")"; API_PREFIX="${API_PREFIX:-/v1}"
+[ "$API_PREFIX" = none ] && API_PREFIX=""
 describe() {
-    printf '{"name": "%s", "base_url": "%s/v1", "host_url": "%s", "server_port": %s, "db_port": %s, "run_dir": "%s", "tmux_session": "%s", "server_log": "%s"}\n' \
-        "$NAME" "$HOST_URL" "$HOST_URL" "$PORT" "$DB_PORT" "$RUN_DIR" "$NAME" "$LOG_FILE"
+    local db_json="null"; [ "$DATABASE_KIND" = postgres ] && db_json="$DB_PORT"
+    printf '{"name": "%s", "base_url": "%s%s", "host_url": "%s", "server_port": %s, "db_port": %s, "run_dir": "%s", "tmux_session": "%s", "server_log": "%s"}\n' \
+        "$NAME" "$HOST_URL" "$API_PREFIX" "$HOST_URL" "$PORT" "$db_json" "$RUN_DIR" "$NAME" "$LOG_FILE"
 }
 do_stop() {   # do_stop [--remove]
     tmux kill-session -t "$NAME" 2>/dev/null || true
@@ -98,7 +101,7 @@ start)
     cmd="$(printf '%q ' "$HERE/start_server.sh" "$CONF" "${overrides[@]}")"
     [ -n "$SOURCE" ] && cmd+="$(printf '%q ' --source "$SOURCE")"
     inner="export PATH=$(printf '%q' "$PATH"); $cmd 2>&1 | tee $(printf '%q' "$LOG_FILE")"
-    log "==> starting $NAME  server=$PORT  db=$DB_PORT"
+    log "==> starting $NAME  server=$PORT  db=${DB_PORT:-sqlite}"
     log "==> tmux session: $NAME   (attach: tmux attach -t $NAME)"
     log "==> log: $LOG_FILE"
     tmux new-session -d -s "$NAME" "$inner"
@@ -118,6 +121,8 @@ status)
     if session_alive && health_ok; then log "$NAME: running, /health ok"; describe; exit 0; fi
     log "$NAME: tmux $(session_alive && echo running || echo 'not running'), /health $(health_ok && echo ok || echo 'no answer')"; exit 1 ;;
 logs)   [ -f "$LOG_FILE" ] || { log "no log at $LOG_FILE"; exit 1; }; tail -n 60 "$LOG_FILE" ;;
+backup|restore)
+    [ "$DATABASE_KIND" = postgres ] || { log "ERROR: $VERB handles PostgreSQL runs only; this conf uses $DATABASE_KIND (copy deployed/$NAME/data instead)."; exit 1; } ;;&
 backup)  "$HERE/backup_server.sh"  "$CONF" "${overrides[@]}" ${passthru[@]+"${passthru[@]}"} ;;
 restore) "$HERE/restore_server.sh" "$CONF" "${overrides[@]}" ${passthru[@]+"${passthru[@]}"} ;;
 esac
