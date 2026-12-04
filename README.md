@@ -2,7 +2,8 @@
 
 Runs `club_server` natively on a developer machine, outside Docker, for the
 integration test suites of every consumer (`club_sdk_2`, the CLI, the apps)
-and for day-to-day development. Same shape as `deploy_servers`: one
+and for day-to-day development. Any other server that follows the same
+contract runs the same way (see *Other servers* below). Same shape as `deploy_servers`: one
 conf per stack, one command, everything the stack owns under `deployed/`.
 Deploying to a host is `deploy_servers`; this repo never touches one.
 
@@ -12,7 +13,7 @@ Deploying to a host is `deploy_servers`; this repo never touches one.
 |---|---|---|
 | 1 | `background_server.sh <conf> start\|stop\|cleanup\|status\|logs\|backup\|restore` | layer 2 in a detached tmux session; waits for `/health`; prints the stack as JSON |
 | 2 | `start_server.sh <conf> [port=N db_port=N] [--source DIR\|URL]` | layer 3 in the terminal, with everything exported from the conf |
-| 3 | `run_server.sh` | the server from the environment alone: cluster, `uv sync`, `alembic upgrade head`, `club_bootstrap`, `uvicorn`. Fatal if any variable is missing |
+| 3 | `run_server.sh` | the server from the environment alone: cluster, `uv sync`, `alembic upgrade head`, `club_bootstrap`, the extra processes, `uvicorn`. Fatal if any variable is missing |
 
 ## Backup and restore
 
@@ -82,6 +83,48 @@ identity verification on) and
 consumer keeps its own confs in its own repo; a throwaway conf anywhere on
 disk works too. The values are fixed test values, not secrets, never for a
 deployment.
+
+## Other servers
+
+A server follows the contract when its settings come from the environment,
+`alembic upgrade head` (or its own command) brings its database up to date,
+`<pkg>_bootstrap <password>` creates or updates its `sudo` user, `uvicorn
+<module>:app` serves it, and `GET /health` answers 200. The keys below say
+how; each defaults to club_server's value, so a club conf sets none of them.
+
+```ini
+[server]
+port       = 8410
+database   = sqlite                 # or postgres (default): a cluster on db_port
+db_driver  = psycopg                # postgres only; default asyncpg
+app        = auth.main:app          # default club_server.main:app
+migrate    = auth_migrate           # default: alembic upgrade head
+bootstrap  = auth_bootstrap         # default club_bootstrap; none skips it
+setup      = [ -f <data>/keys/private_key.pem ] || auth_keygen   # optional, runs first
+extras     = lang,translate         # optional uv extras
+api_prefix = none                   # base_url's suffix in the start JSON; default /v1
+
+[settings]
+public_key_path = <shared>/auth/public_key.pem
+
+[process.worker-ocr]                # an extra process beside uvicorn
+command      = compute-worker
+worker_id    = ocr-1
+worker_tasks = ocr_tesseract
+```
+
+- **SQLite:** no cluster and no `db_port`; `DATABASE_URL` is
+  `sqlite:///<data>/db/server.db` unless `[settings] database_url` says
+  otherwise. `backup` and `restore` handle PostgreSQL runs only.
+- **`[process.<name>]`:** started after migrate and bootstrap, with the run's
+  settings plus its own keys (upper-cased); logged to
+  `deployed/<run>/<name>.log` and stopped with the run.
+- **Placeholders** in `[settings]`, `[process.*]` and `setup`: `<port>` the
+  server port, `<data>` the run's data dir, `<shared>` `deployed/shared/`, one
+  folder every run on this machine sees. That is how a service publishes a
+  file, such as its public key, for another service to read.
+- `setup`, `migrate`, `bootstrap` and each `command` run in the server's
+  checkout with its virtualenv on `PATH`.
 
 ## Where a run lives
 

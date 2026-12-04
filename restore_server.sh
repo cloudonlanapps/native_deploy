@@ -36,6 +36,7 @@ while [ $# -gt 0 ]; do
     shift
 done
 conf_parse_args "${args[@]}"     # CONF, NAME, PORT, DB_PORT, RUN_DIR
+[ "$DATABASE_KIND" = postgres ] || { echo "ERROR: $(basename "$0") handles PostgreSQL runs only; $CONF uses $DATABASE_KIND" >&2; exit 1; }
 BACKUP_DIR="${BACKUP_DIR:-$HERE/backup}"
 
 DB_NAME="$(ini_get server db_name "$CONF")"; DB_NAME="${DB_NAME:-myclub}"

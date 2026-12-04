@@ -35,6 +35,7 @@ while [ $# -gt 0 ]; do
     shift
 done
 conf_parse_args "${args[@]}"     # CONF, NAME, PORT, DB_PORT, RUN_DIR
+[ "$DATABASE_KIND" = postgres ] || { echo "ERROR: $(basename "$0") handles PostgreSQL runs only; $CONF uses $DATABASE_KIND" >&2; exit 1; }
 
 OUT="${OUT:-$HERE/backup}"
 # The conf's basename, so an archive says which stack it came from.
